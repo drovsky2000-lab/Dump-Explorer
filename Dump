@@ -1,0 +1,858 @@
+--[[
+  B1.20 · Parte 1/2
+  Interfaz con minimizar a bolita flotante, filtro, reporte y copiar
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RS = game:GetService("ReplicatedStorage")
+local TS = game:GetService("TweenService")
+
+local LP = Players.LocalPlayer
+local currentText = "-- B1.20 LISTO --\n-- Pulsa '6. EXTRAER TODO' o un bloque y luego 'Copiar texto' --"
+
+local function safeParentGui()
+	local ok, core = pcall(function() return game:GetService("CoreGui") end)
+	if ok and core then
+		local canUse = pcall(function()
+			local probe = Instance.new("Folder")
+			probe.Name = "B120Probe_" .. tostring(math.random(1000, 9999))
+			probe.Parent = core
+			probe:Destroy()
+		end)
+		if canUse then return core end
+	end
+	return LP:WaitForChild("PlayerGui")
+end
+
+local parentGui = safeParentGui()
+if parentGui:FindFirstChild("B120ScannerGui") then
+	pcall(function() parentGui.B120ScannerGui:Destroy() end)
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "B120ScannerGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 9999
+gui.Parent = parentGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(472, 482)
+main.Position = UDim2.fromScale(0.5, 0.5)
+main.AnchorPoint = Vector2.new(0.5, 0.5)
+main.BackgroundColor3 = Color3.fromRGB(16, 16, 20)
+main.BorderSizePixel = 0
+main.Active = true
+main.Parent = gui
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+local mainStroke = Instance.new("UIStroke", main)
+mainStroke.Color = Color3.fromRGB(58, 62, 74)
+mainStroke.Thickness = 1.2
+
+local scale = Instance.new("UIScale", main)
+local function refreshScale()
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+		scale.Scale = math.clamp(math.min((vp.X - 16) / 472, (vp.Y - 16) / 482, 1), 0.52, 1)
+	end)
+end
+refreshScale()
+pcall(function()
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(refreshScale)
+	end
+end)
+
+-- Bolita flotante para restaurar cuando se minimiza
+local bubble = Instance.new("TextButton")
+bubble.Name = "MinimizedBubble"
+bubble.Size = UDim2.fromOffset(48, 48)
+bubble.Position = UDim2.new(0.06, 0, 0.35, 0)
+bubble.BackgroundColor3 = Color3.fromRGB(22, 23, 28)
+bubble.Text = "B1"
+bubble.TextColor3 = Color3.fromRGB(238, 240, 245)
+bubble.Font = Enum.Font.GothamBold
+bubble.TextSize = 14
+bubble.AutoButtonColor = false
+bubble.Visible = false
+bubble.Active = true
+bubble.ZIndex = 10000
+bubble.Parent = gui
+
+Instance.new("UICorner", bubble).CornerRadius = UDim.new(1, 0)
+local bubbleStroke = Instance.new("UIStroke", bubble)
+bubbleStroke.Color = Color3.fromRGB(92, 98, 118)
+bubbleStroke.Thickness = 1.5
+
+local top = Instance.new("Frame", main)
+top.Size = UDim2.new(1, 0, 0, 42)
+top.BackgroundColor3 = Color3.fromRGB(22, 23, 28)
+top.BorderSizePixel = 0
+Instance.new("UICorner", top).CornerRadius = UDim.new(0, 12)
+
+local titleLbl = Instance.new("TextLabel", top)
+titleLbl.Size = UDim2.new(1, -106, 1, 0)
+titleLbl.Position = UDim2.fromOffset(14, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "B1.20"
+titleLbl.TextColor3 = Color3.fromRGB(238, 240, 245)
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 14
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local minBtn = Instance.new("TextButton", top)
+minBtn.Size = UDim2.fromOffset(28, 26)
+minBtn.Position = UDim2.new(1, -68, 0.5, -13)
+minBtn.BackgroundColor3 = Color3.fromRGB(36, 38, 46)
+minBtn.Text = "—"
+minBtn.TextColor3 = Color3.fromRGB(220, 224, 234)
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 13
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
+
+local closeBtn = Instance.new("TextButton", top)
+closeBtn.Size = UDim2.fromOffset(28, 26)
+closeBtn.Position = UDim2.new(1, -36, 0.5, -13)
+closeBtn.BackgroundColor3 = Color3.fromRGB(155, 42, 54)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+closeBtn.MouseButton1Click:Connect(function()
+	pcall(function() gui:Destroy() end)
+end)
+
+minBtn.MouseButton1Click:Connect(function()
+	main.Visible = false
+	bubble.Visible = true
+end)
+
+local filterBox = Instance.new("TextBox", main)
+filterBox.Size = UDim2.new(1, -24, 0, 30)
+filterBox.Position = UDim2.fromOffset(12, 50)
+filterBox.BackgroundColor3 = Color3.fromRGB(22, 23, 28)
+filterBox.PlaceholderText = "Filtro (ej: Fruit, Chest, Shop, NPC, Remote)..."
+filterBox.PlaceholderColor3 = Color3.fromRGB(122, 126, 140)
+filterBox.Text = ""
+filterBox.TextColor3 = Color3.fromRGB(238, 240, 245)
+filterBox.Font = Enum.Font.Gotham
+filterBox.TextSize = 11
+filterBox.ClearTextOnFocus = false
+Instance.new("UICorner", filterBox).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", filterBox).Color = Color3.fromRGB(52, 56, 68)
+
+local boxHolder = Instance.new("ScrollingFrame", main)
+boxHolder.Size = UDim2.new(1, -24, 0, 126)
+boxHolder.Position = UDim2.fromOffset(12, 86)
+boxHolder.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+boxHolder.BorderSizePixel = 0
+boxHolder.ScrollBarThickness = 3
+boxHolder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+boxHolder.CanvasSize = UDim2.new()
+Instance.new("UICorner", boxHolder).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", boxHolder).Color = Color3.fromRGB(48, 52, 64)
+
+local reportBox = Instance.new("TextBox", boxHolder)
+reportBox.Size = UDim2.new(1, -16, 0, 0)
+reportBox.Position = UDim2.fromOffset(8, 8)
+reportBox.AutomaticSize = Enum.AutomaticSize.Y
+reportBox.BackgroundTransparency = 1
+reportBox.ClearTextOnFocus = false
+reportBox.MultiLine = true
+reportBox.TextEditable = false
+reportBox.Text = currentText
+reportBox.TextColor3 = Color3.fromRGB(214, 218, 230)
+reportBox.Font = Enum.Font.Code
+reportBox.TextSize = 11
+reportBox.TextWrapped = true
+reportBox.TextXAlignment = Enum.TextXAlignment.Left
+reportBox.TextYAlignment = Enum.TextYAlignment.Top
+
+local btnScroll = Instance.new("ScrollingFrame", main)
+btnScroll.Size = UDim2.new(1, -24, 0, 192)
+btnScroll.Position = UDim2.fromOffset(12, 218)
+btnScroll.BackgroundTransparency = 1
+btnScroll.BorderSizePixel = 0
+btnScroll.ScrollBarThickness = 3
+btnScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+btnScroll.CanvasSize = UDim2.new()
+
+local gridLayout = Instance.new("UIGridLayout", btnScroll)
+gridLayout.CellSize = UDim2.fromOffset(216, 56)
+gridLayout.CellPadding = UDim2.fromOffset(10, 8)
+gridLayout.FillDirectionMaxCells = 2
+
+local function buildHeader(sectionTitle)
+	local filterVal = string.gsub(filterBox.Text or "", "^%s*(.-)%s*$", "%1")
+	return {
+		"=== " .. tostring(sectionTitle) .. " ===",
+		"PlaceId: " .. tostring(game.PlaceId) .. " | GameId: " .. tostring(game.GameId) .. (filterVal ~= "" and (" | Filtro: " .. filterVal) or ""),
+		"",
+	}
+end
+
+local function writeReport(sectionTitle, rows)
+	local buffer = buildHeader(sectionTitle)
+	for _, r in ipairs(rows) do
+		table.insert(buffer, tostring(r))
+	end
+	currentText = table.concat(buffer, "\n")
+	reportBox.Text = currentText
+	boxHolder.CanvasPosition = Vector2.new(0, 0)
+end
+
+local function setCurrentText(txt)
+	currentText = tostring(txt)
+	reportBox.Text = currentText
+	boxHolder.CanvasPosition = Vector2.new(0, 0)
+end
+
+local function createActionCard(titleStr, descStr, onPress)
+	local btn = Instance.new("TextButton", btnScroll)
+	btn.BackgroundColor3 = Color3.fromRGB(24, 25, 31)
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+	local st = Instance.new("UIStroke", btn)
+	st.Color = Color3.fromRGB(54, 58, 70)
+
+	local l1 = Instance.new("TextLabel", btn)
+	l1.Size = UDim2.new(1, -12, 0, 18)
+	l1.Position = UDim2.fromOffset(8, 5)
+	l1.BackgroundTransparency = 1
+	l1.Text = titleStr
+	l1.TextColor3 = Color3.fromRGB(238, 240, 245)
+	l1.Font = Enum.Font.GothamBold
+	l1.TextSize = 11
+	l1.TextXAlignment = Enum.TextXAlignment.Left
+
+	local l2 = Instance.new("TextLabel", btn)
+	l2.Size = UDim2.new(1, -12, 0, 28)
+	l2.Position = UDim2.fromOffset(8, 23)
+	l2.BackgroundTransparency = 1
+	l2.Text = descStr
+	l2.TextColor3 = Color3.fromRGB(146, 152, 168)
+	l2.Font = Enum.Font.Gotham
+	l2.TextSize = 9
+	l2.TextWrapped = true
+	l2.TextXAlignment = Enum.TextXAlignment.Left
+	l2.TextYAlignment = Enum.TextYAlignment.Top
+
+	btn.MouseButton1Click:Connect(function()
+		TS:Create(st, TweenInfo.new(0.14), { Color = Color3.fromRGB(120, 134, 175) }):Play()
+		task.spawn(function() pcall(onPress) end)
+		task.delay(0.25, function()
+			if st and st.Parent then
+				TS:Create(st, TweenInfo.new(0.2), { Color = Color3.fromRGB(54, 58, 70) }):Play()
+			end
+		end)
+	end)
+end
+
+local copyBtn = Instance.new("TextButton", main)
+copyBtn.Name = "CopyButton"
+copyBtn.Size = UDim2.new(1, -24, 0, 44)
+copyBtn.Position = UDim2.new(0, 12, 1, -54)
+copyBtn.BackgroundColor3 = Color3.fromRGB(42, 46, 58)
+copyBtn.Text = "Copiar texto"
+copyBtn.TextColor3 = Color3.new(1, 1, 1)
+copyBtn.Font = Enum.Font.GothamBold
+copyBtn.TextSize = 13
+copyBtn.AutoButtonColor = false
+Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 8)
+local copyStroke = Instance.new("UIStroke", copyBtn)
+copyStroke.Color = Color3.fromRGB(84, 90, 110)
+copyStroke.Thickness = 1
+
+copyBtn.MouseButton1Click:Connect(function()
+	local copied = false
+	pcall(function()
+		if setclipboard then
+			setclipboard(currentText)
+			copied = true
+		elseif toclipboard then
+			toclipboard(currentText)
+			copied = true
+		end
+	end)
+	if not copied then
+		pcall(function()
+			reportBox:CaptureFocus()
+			reportBox.CursorPosition = 1
+			reportBox.SelectionStart = 1
+		end)
+	end
+	local prev = copyBtn.Text
+	copyBtn.Text = copied and "✓ Copiado al portapapeles" or "Texto listo para copiar arriba"
+	copyBtn.BackgroundColor3 = Color3.fromRGB(46, 138, 92)
+	task.delay(1.8, function()
+		if copyBtn and copyBtn.Parent then
+			copyBtn.Text = prev
+			copyBtn.BackgroundColor3 = Color3.fromRGB(42, 46, 58)
+		end
+	end)
+end)
+
+-- Arrastrar ventana principal
+local dragging, dragStart, startPos
+top.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true; dragStart = input.Position; startPos = main.Position
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = false
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+	end
+end)
+
+-- Arrastrar bolita y abrir al tocar sin arrastrar
+local bDragging, bMoved, bStartInput, bStartPos
+bubble.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		bDragging = true; bMoved = false; bStartInput = input.Position; bStartPos = bubble.Position
+	end
+end)
+UIS.InputChanged:Connect(function(input)
+	if bDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		local delta = input.Position - bStartInput
+		if delta.Magnitude > 6 then
+			bMoved = true
+		end
+		bubble.Position = UDim2.new(bStartPos.X.Scale, bStartPos.X.Offset + delta.X, bStartPos.Y.Scale, bStartPos.Y.Offset + delta.Y)
+	end
+end)
+UIS.InputEnded:Connect(function(input)
+	if bDragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		bDragging = false
+		if not bMoved then
+			bubble.Visible = false
+			main.Visible = true
+		end
+	end
+end)
+
+_G.__cxB120 = {
+	Players = Players, RS = RS, LP = LP, filterBox = filterBox,
+	buildHeader = buildHeader, writeReport = writeReport,
+	setCurrentText = setCurrentText, createActionCard = createActionCard,
+}
+                                --[[
+  B1.20 · Parte 2/2
+  Funciones de extracción sin cambios y botones de acción
+]]
+
+local API = _G.__cxB120
+local Players, RS, LP = API.Players, API.RS, API.LP
+local buildHeader, writeReport, setCurrentText, createActionCard = API.buildHeader, API.writeReport, API.setCurrentText, API.createActionCard
+
+local function getFilter()
+	local raw = API.filterBox and API.filterBox.Text or ""
+	local trimmed = string.lower(string.gsub(raw, "^%s*(.-)%s*$", "%1"))
+	return trimmed ~= "" and trimmed or nil
+end
+
+local function matchesFilter(str, f)
+	if not f then return true end
+	return string.find(string.lower(tostring(str)), f, 1, true) ~= nil
+end
+
+local function fmtPos(v)
+	return string.format("%.2f, %.2f, %.2f", v.X, v.Y, v.Z)
+end
+
+local function safePivotPos(inst)
+	if not inst then return nil end
+	local ok, pos = pcall(function()
+		if inst:IsA("BasePart") then
+			return inst.Position
+		elseif inst:IsA("Attachment") then
+			return inst.WorldPosition
+		elseif inst:IsA("Model") then
+			local hrp = inst:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then return hrp.Position end
+			if inst.PrimaryPart and inst.PrimaryPart:IsA("BasePart") then return inst.PrimaryPart.Position end
+			local bodyPart = inst:FindFirstChild("Head") or inst:FindFirstChild("UpperTorso") or inst:FindFirstChild("Torso") or inst:FindFirstChildWhichIsA("BasePart", true)
+			if bodyPart and bodyPart:IsA("BasePart") then return bodyPart.Position end
+			return inst:GetPivot().Position
+		elseif inst:IsA("Tool") then
+			local handle = inst:FindFirstChild("Handle")
+			if handle and handle:IsA("BasePart") then return handle.Position end
+			local anyPart = inst:FindFirstChildWhichIsA("BasePart", true)
+			if anyPart then return anyPart.Position end
+			local parentModel = inst:FindFirstAncestorOfClass("Model")
+			if parentModel then return safePivotPos(parentModel) end
+			return inst:GetPivot().Position
+		elseif inst:IsA("Folder") then
+			local anyPart = inst:FindFirstChildWhichIsA("BasePart", true)
+			if anyPart then return anyPart.Position end
+			local anyModel = inst:FindFirstChildWhichIsA("Model", true)
+			if anyModel then return safePivotPos(anyModel) end
+		end
+		local ancModel = inst:FindFirstAncestorOfClass("Model")
+		if ancModel then return safePivotPos(ancModel) end
+		local ancPart = inst:FindFirstAncestorOfClass("BasePart")
+		if ancPart then return ancPart.Position end
+		return nil
+	end)
+	if ok and typeof(pos) == "Vector3" then
+		if pos.Magnitude > 0.01 then
+			return pos
+		end
+	end
+	return nil
+end
+
+local function getMyPos()
+	local char = LP.Character
+	return safePivotPos(char)
+end
+
+local function resolvePlayerPos(plr)
+	local char = plr.Character
+	if not char then
+		return nil, "sin character"
+	end
+	if not char.Parent then
+		return nil, "character fuera de Workspace"
+	end
+	local pos = safePivotPos(char)
+	if pos then
+		return pos, nil
+	end
+	return nil, "no cargado / fuera de streaming"
+end
+
+local function describeExtra(inst)
+	local parts = {}
+	pcall(function()
+		if inst:IsA("ProximityPrompt") then
+			table.insert(parts, string.format("Action='%s' Obj='%s' Hold=%.2fs Dist=%.1f", tostring(inst.ActionText), tostring(inst.ObjectText), inst.HoldDuration, inst.MaxActivationDistance))
+		elseif inst:IsA("ClickDetector") then
+			table.insert(parts, string.format("MaxDist=%.1f", inst.MaxActivationDistance))
+		elseif inst:IsA("BasePart") then
+			table.insert(parts, string.format("Anc=%s Col=%s Sz=(%.1f,%.1f,%.1f)", tostring(inst.Anchored), tostring(inst.CanCollide), inst.Size.X, inst.Size.Y, inst.Size.Z))
+		end
+		local n = 0
+		for k, v in pairs(inst:GetAttributes()) do
+			n += 1
+			if n <= 4 then
+				table.insert(parts, tostring(k) .. "=" .. tostring(v))
+			end
+		end
+	end)
+	return #parts > 0 and (" | " .. table.concat(parts, " ")) or ""
+end
+
+local function isPlayerCharacter(model)
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character == model then return true end
+	end
+	return false
+end
+
+local function scanPosAndStats(f)
+	local char = LP.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local myPos = getMyPos()
+	local rows = {}
+
+	if myPos then
+		table.insert(rows, "Posición: Vector3.new(" .. fmtPos(myPos) .. ")")
+	else
+		table.insert(rows, "Posición: no cargada / fuera de streaming")
+	end
+	if hrp and hrp:IsA("BasePart") then
+		table.insert(rows, "CFrame: CFrame.new(" .. tostring(hrp.CFrame) .. ")")
+	end
+	if hum then
+		table.insert(rows, string.format("HP: %d/%d | Speed: %s | Jump: %s", math.floor(hum.Health), math.floor(hum.MaxHealth), tostring(hum.WalkSpeed), tostring(hum.JumpPower)))
+	end
+	if LP.Team then
+		table.insert(rows, "Equipo: " .. tostring(LP.Team.Name))
+	end
+
+	local ls = LP:FindFirstChild("leaderstats")
+	if ls then
+		table.insert(rows, "")
+		table.insert(rows, "-- leaderstats --")
+		for _, st in ipairs(ls:GetChildren()) do
+			if matchesFilter(st.Name, f) then
+				table.insert(rows, "• " .. st.Name .. " (" .. st.ClassName .. ") = " .. tostring(st.Value))
+			end
+		end
+	end
+
+	local vals = {}
+	for _, d in ipairs(LP:GetDescendants()) do
+		if d:IsA("ValueBase") and not d:IsDescendantOf(ls or LP) and matchesFilter(d:GetFullName(), f) then
+			table.insert(vals, "• " .. d.Name .. " (" .. d.ClassName .. ") = " .. tostring(d.Value))
+			if #vals >= 25 then break end
+		end
+	end
+	if #vals > 0 then
+		table.insert(rows, "")
+		table.insert(rows, "-- Valores en LocalPlayer --")
+		for _, v in ipairs(vals) do table.insert(rows, v) end
+	end
+
+	local attrs = {}
+	pcall(function()
+		for k, v in pairs(LP:GetAttributes()) do
+			if matchesFilter(k, f) then
+				table.insert(attrs, "• LPAttr " .. tostring(k) .. " = " .. tostring(v))
+			end
+		end
+		if char then
+			for k, v in pairs(char:GetAttributes()) do
+				if matchesFilter(k, f) then
+					table.insert(attrs, "• CharAttr " .. tostring(k) .. " = " .. tostring(v))
+				end
+			end
+		end
+	end)
+	if #attrs > 0 then
+		table.insert(rows, "")
+		table.insert(rows, "-- Atributos --")
+		for _, a in ipairs(attrs) do table.insert(rows, a) end
+	end
+
+	return rows
+end
+
+local function scanItemsAndTools(f)
+	local myPos = getMyPos()
+	local groups = {}
+	local entries = {}
+
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if (d:IsA("Motor6D") or d:IsA("Sound")) and not f then
+			continue
+		end
+		local nLower = string.lower(d.Name)
+		local isNoiseLight = (string.find(nLower, "lamp", 1, true) or string.find(nLower, "spot", 1, true)) and not f
+		local isUseful = not isNoiseLight and (
+			d:IsA("Tool")
+			or string.find(nLower, "fruit", 1, true)
+			or string.find(nLower, "fruta", 1, true)
+			or string.find(nLower, "tree", 1, true)
+			or string.find(nLower, "chest", 1, true)
+			or string.find(nLower, "drop", 1, true)
+			or string.find(nLower, "coin", 1, true)
+			or string.find(nLower, "tycoon", 1, true)
+			or string.find(nLower, "plot", 1, true)
+			or (f and matchesFilter(d:GetFullName(), f))
+		)
+
+		if isUseful and matchesFilter(d:GetFullName(), f) then
+			local pos = safePivotPos(d)
+			local dist = (myPos and pos) and math.floor((myPos - pos).Magnitude) or nil
+			local key = d.ClassName .. ":" .. d.Name
+			if not groups[key] then
+				groups[key] = { count = 0, samplePath = d:GetFullName(), samplePos = pos, minDist = dist, extra = describeExtra(d) }
+			end
+			groups[key].count += 1
+			if dist and (not groups[key].minDist or dist < groups[key].minDist) then
+				groups[key].minDist = dist
+				groups[key].samplePos = pos
+				groups[key].samplePath = d:GetFullName()
+			end
+			if pos and dist then
+				table.insert(entries, { name = d.Name, cls = d.ClassName, dist = dist, pos = pos, path = d:GetFullName(), extra = describeExtra(d) })
+			end
+		end
+	end
+
+	table.sort(entries, function(a, b) return a.dist < b.dist end)
+
+	local rows = { "-- Resumen agrupado --" }
+	local gCount = 0
+	for key, info in pairs(groups) do
+		gCount += 1
+		if gCount <= 25 then
+			table.insert(rows, string.format(
+				"• %s x%d | Cercano: %s | Pos: %s | Ej: %s%s",
+				key, info.count,
+				info.minDist and (tostring(info.minDist) .. "m") or "sin dist",
+				info.samplePos and ("(" .. fmtPos(info.samplePos) .. ")") or "n/a",
+				info.samplePath, info.extra
+			))
+		end
+	end
+
+	rows[#rows + 1] = ""
+	rows[#rows + 1] = "-- Top 20 más cercanos con posición --"
+	if #entries > 0 then
+		for i = 1, math.min(#entries, 20) do
+			local e = entries[i]
+			table.insert(rows, string.format("[%s] %s (%dm) | Pos: (%s) | %s%s", e.cls, e.name, e.dist, fmtPos(e.pos), e.path, e.extra))
+		end
+	else
+		table.insert(rows, "Sin objetos con posición cargada en rango/streaming.")
+	end
+
+	rows[#rows + 1] = ""
+	rows[#rows + 1] = "-- Tools en Backpack / Character --"
+	local bp = LP:FindFirstChild("Backpack")
+	if bp then
+		for _, t in ipairs(bp:GetChildren()) do
+			if t:IsA("Tool") and matchesFilter(t.Name, f) then
+				table.insert(rows, "• Backpack: " .. t.Name .. " (" .. t:GetFullName() .. ")" .. describeExtra(t))
+			end
+		end
+	end
+	if LP.Character then
+		for _, t in ipairs(LP.Character:GetChildren()) do
+			if t:IsA("Tool") and matchesFilter(t.Name, f) then
+				table.insert(rows, "• Equipado: " .. t.Name .. " (" .. t:GetFullName() .. ")" .. describeExtra(t))
+			end
+		end
+	end
+
+	return rows
+end
+
+local function scanZonesAndPrompts(f)
+	local myPos = getMyPos()
+	local rows = {}
+	local items = {}
+
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("TouchTransmitter") or d:IsA("SpawnLocation") then
+			local target = (d:IsA("ProximityPrompt") or d:IsA("ClickDetector") or d:IsA("TouchTransmitter")) and d.Parent or d
+			local full = d:GetFullName()
+			if matchesFilter(full, f) then
+				local pos = safePivotPos(target)
+				local dist = (myPos and pos) and math.floor((myPos - pos).Magnitude) or nil
+				table.insert(items, {
+					cls = d.ClassName,
+					name = target and target.Name or d.Name,
+					dist = dist,
+					pos = pos,
+					path = full,
+					extra = describeExtra(d),
+				})
+			end
+		end
+	end
+
+	table.sort(items, function(a, b)
+		if a.dist and b.dist then return a.dist < b.dist end
+		if a.dist then return true end
+		if b.dist then return false end
+		return a.name < b.name
+	end)
+
+	for i = 1, math.min(#items, 45) do
+		local it = items[i]
+		table.insert(rows, string.format(
+			"[%s] %s | Dist: %s | Pos: %s | %s%s",
+			it.cls, it.name,
+			it.dist and (tostring(it.dist) .. "m") or "n/a",
+			it.pos and ("(" .. fmtPos(it.pos) .. ")") or "no cargado / fuera de streaming",
+			it.path, it.extra
+		))
+	end
+	if #rows == 0 then
+		table.insert(rows, "No se encontraron prompts, clicks, touch ni spawns coincidentes.")
+	end
+	return rows
+end
+
+local function scanPlayersAndNpcs(f)
+	local myPos = getMyPos()
+	local targets = {}
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP then
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local pos, reason = resolvePlayerPos(plr)
+			local labelPath = char and char:GetFullName() or ("Players." .. plr.Name)
+			if matchesFilter(plr.Name .. " " .. labelPath, f) then
+				local hpStr = hum and string.format("%d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth)) or "n/a"
+				local dist = (myPos and pos) and math.floor((myPos - pos).Magnitude) or nil
+				table.insert(targets, {
+					kind = "JUGADOR", name = plr.Name,
+					team = plr.Team and plr.Team.Name or "SinEquipo",
+					hpStr = hpStr,
+					dist = dist, pos = pos,
+					status = reason or "ok",
+					path = labelPath,
+				})
+			end
+		end
+	end
+
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("Humanoid") and d.Parent and d.Parent:IsA("Model") then
+			local model = d.Parent
+			if not isPlayerCharacter(model) and d.Health > 0 and matchesFilter(model:GetFullName(), f) then
+				local pos = safePivotPos(model)
+				local dist = (myPos and pos) and math.floor((myPos - pos).Magnitude) or nil
+				table.insert(targets, {
+					kind = "NPC", name = model.Name, team = "-",
+					hpStr = string.format("%d/%d", math.floor(d.Health), math.floor(d.MaxHealth)),
+					dist = dist, pos = pos,
+					status = pos and "ok" or "no cargado / fuera de streaming",
+					path = model:GetFullName(),
+				})
+			end
+		end
+	end
+
+	table.sort(targets, function(a, b)
+		if a.dist and b.dist then return a.dist < b.dist end
+		if a.dist then return true end
+		if b.dist then return false end
+		return a.name < b.name
+	end)
+
+	local rows = {}
+	for i = 1, math.min(#targets, 35) do
+		local t = targets[i]
+		table.insert(rows, string.format(
+			"[%s] %s | Eq: %s | HP: %s | Dist: %s | Pos: %s | %s",
+			t.kind, t.name, t.team, t.hpStr,
+			t.dist and (tostring(t.dist) .. "m") or "n/a",
+			t.pos and ("(" .. fmtPos(t.pos) .. ")") or t.status,
+			t.path
+		))
+	end
+	if #rows == 0 then
+		table.insert(rows, "No se encontraron jugadores ni NPCs coincidentes.")
+	end
+	return rows, #targets
+end
+
+local function scanRemotesAndTree(f)
+	local rows = {}
+	local rCount = 0
+	local remoteGroups = {}
+	local highlights = {}
+	local seenHighlights = {}
+
+	for _, d in ipairs(RS:GetDescendants()) do
+		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+			local full = d:GetFullName()
+			if matchesFilter(full, f) then
+				rCount += 1
+				local parts = string.split(full, ".")
+				local grp = parts[2] and (parts[2] .. (parts[3] and ("." .. parts[3]) or "")) or "Root"
+				remoteGroups[grp] = (remoteGroups[grp] or 0) + 1
+				if not string.find(string.lower(full), "acs_engine.events", 1, true) and not seenHighlights[full] and #highlights < 25 then
+					seenHighlights[full] = true
+					table.insert(highlights, string.format("[%s] %s", d.ClassName, full))
+				end
+				if rCount <= 45 then
+					table.insert(rows, string.format("[%s] %s", d.ClassName, full))
+				end
+			end
+		end
+	end
+
+	local grpSummary = {}
+	for k, v in pairs(remoteGroups) do
+		table.insert(grpSummary, k .. " (" .. tostring(v) .. ")")
+	end
+	table.insert(rows, 1, "-- RemoteEvents / RemoteFunctions (Total: " .. tostring(rCount) .. ") --")
+	if #grpSummary > 0 then
+		table.insert(rows, 2, "Grupos: " .. table.concat(grpSummary, ", "))
+		table.insert(rows, 3, "")
+	end
+
+	if #highlights > 0 and not f then
+		rows[#rows + 1] = ""
+		rows[#rows + 1] = "-- Otros sistemas/remotes destacados --"
+		for _, h in ipairs(highlights) do table.insert(rows, h) end
+	end
+
+	rows[#rows + 1] = ""
+	rows[#rows + 1] = "-- Carpetas / Modelos principales en Workspace --"
+	for _, c in ipairs(workspace:GetChildren()) do
+		if (c:IsA("Folder") or c:IsA("Model")) and matchesFilter(c.Name, f) then
+			table.insert(rows, string.format("• %s (%s) [%d hijos]", c.Name, c.ClassName, #c:GetChildren()))
+			if c:IsA("Folder") and #c:GetChildren() > 0 then
+				local subNames = {}
+				for i = 1, math.min(#c:GetChildren(), 40) do
+					table.insert(subNames, c:GetChildren()[i].Name)
+				end
+				if #c:GetChildren() > 40 then table.insert(subNames, "...") end
+				table.insert(rows, "   ↳ Sub: " .. table.concat(subNames, ", "))
+			end
+		end
+	end
+
+	if f then
+		rows[#rows + 1] = ""
+		rows[#rows + 1] = "-- Coincidencias en Workspace para '" .. f .. "' --"
+		local mCount = 0
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if mCount >= 35 then break end
+			if matchesFilter(d:GetFullName(), f) then
+				local pos = safePivotPos(d)
+				mCount += 1
+				table.insert(rows, string.format("[%s] %s | Pos: %s | %s%s", d.ClassName, d.Name, pos and ("(" .. fmtPos(pos) .. ")") or "n/a", d:GetFullName(), describeExtra(d)))
+			end
+		end
+	end
+
+	return rows
+end
+
+createActionCard("1. Posición y Stats", "Coordenadas, CFrame, stats, valores y attrs", function()
+	writeReport("MI POSICIÓN Y STATS", scanPosAndStats(getFilter()))
+end)
+
+createActionCard("2. Ítems / Frutas / Tools", "Frutas, tycoons, drops, armas y props", function()
+	writeReport("ÍTEMS, FRUTAS Y TOOLS", scanItemsAndTools(getFilter()))
+end)
+
+createActionCard("3. Zonas y Prompts", "Prompts, Clicks, Touch, spawns y props", function()
+	writeReport("ZONAS, PROMPTS Y SPAWNS", scanZonesAndPrompts(getFilter()))
+end)
+
+createActionCard("4. Jugadores y NPCs", "Enemigos/jugadores y NPCs con estado real", function()
+	local rows, total = scanPlayersAndNpcs(getFilter())
+	writeReport("JUGADORES Y NPCS (" .. tostring(total) .. " total)", rows)
+end)
+
+createActionCard("5. Remotes y Mapa", "Remotes sin duplicados, grupos y carpetas", function()
+	writeReport("REMOTES Y ESTRUCTURA", scanRemotesAndTree(getFilter()))
+end)
+
+createActionCard("6. EXTRAER TODO", "Todas las secciones separadas en un reporte", function()
+	local f = getFilter()
+	local fullLines = buildHeader("EXTRACCIÓN COMPLETA B1.20")
+
+	local function appendSection(secTitle, secRows)
+		table.insert(fullLines, "========================================")
+		table.insert(fullLines, ">>> " .. secTitle .. " <<<")
+		table.insert(fullLines, "========================================")
+		for _, r in ipairs(secRows) do table.insert(fullLines, r) end
+		table.insert(fullLines, "")
+	end
+
+	appendSection("POSICIÓN Y STATS", scanPosAndStats(f))
+	appendSection("ÍTEMS, FRUTAS Y TOOLS", scanItemsAndTools(f))
+	appendSection("ZONAS Y PROMPTS", scanZonesAndPrompts(f))
+	local pRows, pTotal = scanPlayersAndNpcs(f)
+	appendSection("JUGADORES Y NPCS (" .. tostring(pTotal) .. ")", pRows)
+	appendSection("REMOTES Y ESTRUCTURA", scanRemotesAndTree(f))
+
+	setCurrentText(table.concat(fullLines, "\n"))
+end)
+      
